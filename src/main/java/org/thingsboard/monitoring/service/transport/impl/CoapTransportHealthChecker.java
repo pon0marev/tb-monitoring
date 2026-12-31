@@ -62,7 +62,7 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
             String uri = target.getBaseUrl() + "/api/v1/" + accessToken + "/telemetry";
             coapClient = new CoapClient(uri);
             coapClient.setTimeout((long) config.getRequestTimeoutMs());
-            log.debug("Initialized CoAP client for URI {}", uri);
+            log.debug("Initialized CoAP client for {}", target.getBaseUrl());
         }
     }
 
@@ -96,7 +96,7 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
                 throw new IOException("CoAP RPC observe was not acknowledged within " + config.getRequestTimeoutMs() + " ms");
             }
             rpcObserveRelation = relation;
-            log.debug("Started CoAP RPC observe on {}", rpcUri);
+            log.debug("Started CoAP RPC observe on {}", target.getBaseUrl());
         }
     }
 
@@ -113,6 +113,7 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
                 log.debug("CoAP RPC notification missing or non-numeric id: {}", body);
                 return;
             }
+            log.debug("CoAP RPC notification received, id={}", idNode.asLong());
             JsonNode params = rpc.get("params");
             String accessToken = target.getDevice().getCredentials().getCredentialsId();
             String responseUri = target.getBaseUrl() + "/api/v1/" + accessToken + "/rpc/" + idNode.asLong();
@@ -128,15 +129,17 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
     @VisibleForTesting
     void postRpcResponse(String uri, String payload) {
         CoapClient client = new CoapClient(uri);
+        String rpcId = uri.substring(uri.lastIndexOf('/') + 1);
         client.post(new CoapHandler() {
             @Override
             public void onLoad(CoapResponse response) {
+                log.debug("CoAP RPC echo id={} answered {}", rpcId, response.getCode());
                 client.shutdown();
             }
 
             @Override
             public void onError() {
-                log.debug("CoAP RPC response post failed for {}", uri);
+                log.debug("CoAP RPC echo post failed, id={}", rpcId);
                 client.shutdown();
             }
         }, payload, MediaTypeRegistry.APPLICATION_JSON);
