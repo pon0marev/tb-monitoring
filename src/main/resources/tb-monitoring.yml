@@ -75,6 +75,7 @@ monitoring:
           rpc:
             enabled: '${MQTT_RPC_MONITORING_ENABLED:false}'
             # RPC request timeout in ms; must be < monitoring.rest.request_timeout_ms.
+            # If unset, falls back to monitoring.transports.mqtt.request_timeout_ms.
             request_timeout_ms: '${MQTT_RPC_REQUEST_TIMEOUT_MS:4000}'
         # Secure MQTT example with RPC enabled by default:
         # - base_url: '${MQTT_TRANSPORT_SSL_BASE_URL:ssl://${monitoring.domain}:8883}'

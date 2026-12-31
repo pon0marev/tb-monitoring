@@ -152,7 +152,8 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
     }
 
     // A transport restart loses the server side of the observation and Californium only re-registers it much later,
-    // so drop it on any failure and let the next cycle's initRpc() observe afresh.
+    // so drop it on any failure and let the next cycle's initRpc() observe afresh. Reactive, so nothing is sent to a
+    // possibly dead server; the transport keeps one RPC observation per device, so the fresh one replaces this one.
     private void dropRpcObserve() {
         if (rpcObserveRelation != null) {
             rpcObserveRelation.reactiveCancel();

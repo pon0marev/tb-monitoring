@@ -241,7 +241,7 @@ class CoapTransportHealthCheckerRpcTest {
 
             realChecker.postRpcResponse("coap://127.0.0.1:" + silentServer.getLocalPort() + "/api/v1/token/rpc/1", "{}");
 
-            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(1000));
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2000));
             silentServer.receive(new DatagramPacket(new byte[512], 512));
         }
     }

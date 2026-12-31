@@ -65,7 +65,7 @@ public abstract class TransportHealthChecker<C extends TransportMonitoringConfig
      *
      * <p>Declared {@code protected} in this package; per-transport impls in
      * {@code org.thingsboard.monitoring.service.transport.impl} expose narrow {@code @VisibleForTesting}
-     * delegating overrides so that same-package unit tests can drive {@code doRpcCheck()} directly
+     * overrides so that same-package unit tests can drive {@code doRpcCheck()} directly
      * without resorting to {@code ReflectionTestUtils.invokeMethod(...)}.
      */
     @Override

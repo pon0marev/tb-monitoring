@@ -96,8 +96,8 @@ public class Lwm2mTransportHealthChecker extends TransportHealthChecker<Lwm2mTra
         String value = response == null ? null : response.path("value").asText(null);
         if (value == null || value.isBlank()) {
             String error = response == null ? null : response.path("error").asText(null);
-            throw new ServiceFailureException(rpcInfo,
-                    "LwM2M RPC Read of " + READ_RESOURCE_ID + " returned blank result" + (error != null ? " (" + error + ")" : ""));
+            String detail = error == null ? "returned blank result" : "failed: " + response.path("result").asText("ERROR") + " (" + error + ")";
+            throw new ServiceFailureException(rpcInfo, "LwM2M RPC Read of " + READ_RESOURCE_ID + " " + detail);
         }
         reportRpcLatency(System.nanoTime() - start);
     }

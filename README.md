@@ -68,7 +68,7 @@ monitoring:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `rpc.enabled` | bool | `false` | Opt in to the per-target RPC sub-check. |
-| `rpc.request_timeout_ms` | int | `4000` (`6000` for LwM2M) | Sent through to ThingsBoard as the RPC `timeout`. Must be `< monitoring.rest.request_timeout_ms`. |
+| `rpc.request_timeout_ms` | int | `4000` (`6000` for LwM2M) | Sent through to ThingsBoard as the RPC `timeout`; a target without it uses its transport's `request_timeout_ms`. Must be `< monitoring.rest.request_timeout_ms`. |
 
 For LwM2M the default is `6000` ms because the Read goes through rule engine +
 Leshan registration; the other transports default to `4000`. The default
@@ -115,11 +115,11 @@ keys for the same target. No latencies dashboard schema change is needed.
 - **CoAP OBSERVE behind NAT**: the OBSERVE client uses the same Californium
   configuration as the telemetry client; if the telemetry check works but the
   RPC observe never delivers, check NAT/firewall on the CoAP UDP path.
-- **LwM2M Read returns blank**: the check reads resource `16`, which the
-  monitoring `Lwm2mClient` always serves. A blank result with an error in the
-  message means ThingsBoard rejected the Read (e.g. a wrong version in the
-  resource id); without one, the LwM2M session is likely not registered. Confirm
-  the telemetry row is green first.
+- **LwM2M Read fails or returns blank**: the check reads resource `16`, which the
+  monitoring `Lwm2mClient` always serves. A failure with a ThingsBoard error in the
+  message means the Read was rejected (e.g. a wrong version in the resource id); a
+  blank result without one most likely means the LwM2M session is not registered.
+  Confirm the telemetry row is green first.
 
 ## Building
 

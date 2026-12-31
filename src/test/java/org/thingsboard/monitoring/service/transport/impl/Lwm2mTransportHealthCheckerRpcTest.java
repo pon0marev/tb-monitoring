@@ -112,8 +112,9 @@ class Lwm2mTransportHealthCheckerRpcTest {
 
         assertThatThrownBy(() -> checker.doRpcCheck())
                 .isInstanceOf(ServiceFailureException.class)
-                .hasMessageContaining("blank result")
-                .hasMessageContaining("Must be version: 1.1");
+                .hasMessageContaining("failed: BAD_REQUEST")
+                .hasMessageContaining("Must be version: 1.1")
+                .hasMessageNotContaining("blank");
     }
 
     @Test
