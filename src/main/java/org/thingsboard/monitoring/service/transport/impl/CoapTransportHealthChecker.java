@@ -15,8 +15,12 @@
  */
 package org.thingsboard.monitoring.service.transport.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.google.common.annotations.VisibleForTesting;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.californium.core.CoapClient;
+import org.eclipse.californium.core.CoapHandler;
+import org.eclipse.californium.core.CoapObserveRelation;
 import org.eclipse.californium.core.CoapResponse;
 import org.eclipse.californium.core.coap.CoAP;
 import org.eclipse.californium.core.coap.MediaTypeRegistry;
@@ -33,6 +37,7 @@ import org.eclipse.californium.scandium.dtls.x509.StaticNewAdvancedCertificateVe
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
+import org.thingsboard.common.util.JacksonUtil;
 import org.thingsboard.monitoring.config.transport.CoapTransportMonitoringConfig;
 import org.thingsboard.monitoring.config.transport.TransportMonitoringTarget;
 import org.thingsboard.monitoring.config.transport.TransportType;
@@ -60,6 +65,10 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
     }
 
     private CoapClient coapClient;
+    @VisibleForTesting
+    CoapClient rpcCoapClient;
+    @VisibleForTesting
+    CoapObserveRelation rpcObserveRelation;
 
     protected CoapTransportHealthChecker(CoapTransportMonitoringConfig config, TransportMonitoringTarget target) {
         super(config, target);
@@ -81,23 +90,126 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
     }
 
     @Override
-    protected void sendTestPayload(String payload) throws Exception {
-        // CoapClient otherwise pins every request to the address of the first response, never re-resolving DNS
-        coapClient.setDestinationContext(null);
-        CoapResponse response = coapClient.post(payload, MediaTypeRegistry.APPLICATION_JSON);
-        if (response == null) {
-            // start over next time - a DTLS session the server lost (restart, NAT rebinding) never recovers on its own
-            destroyClient();
-            throw new IOException("No CoAP response within " + config.getRequestTimeoutMs() + " ms");
+    protected void initRpc() {
+        if (rpcObserveRelation == null) {
+            String accessToken = target.getDevice().getCredentials().getCredentialsId();
+            String rpcUri = target.getBaseUrl() + "/api/v1/" + accessToken + "/rpc";
+            if (rpcCoapClient == null) {
+                rpcCoapClient = new CoapClient(rpcUri);
+                rpcCoapClient.setTimeout((long) config.getRequestTimeoutMs());
+            }
+            rpcObserveRelation = rpcCoapClient.observe(new CoapHandler() {
+                @Override
+                public void onLoad(CoapResponse response) {
+                    handleRpcNotification(response);
+                }
+
+                @Override
+                public void onError() {
+                    // Sustained observe failure surfaces indirectly: doRpcCheck()'s
+                    // server-side RPC send will time out without an echo from this
+                    // device, which is the actual signal we want to report.
+                    log.debug("CoAP RPC observe failed");
+                }
+            });
+            log.debug("Started CoAP RPC observe on {}", rpcUri);
         }
-        CoAP.ResponseCode code = response.getCode();
-        if (code.codeClass != CoAP.CodeClass.SUCCESS_RESPONSE.value) {
-            throw new IOException("COAP client didn't receive success response from transport");
+    }
+
+    @VisibleForTesting
+    void handleRpcNotification(CoapResponse response) {
+        try {
+            String body = response == null ? null : response.getResponseText();
+            if (body == null || body.isEmpty()) {
+                return;
+            }
+            JsonNode rpc = JacksonUtil.toJsonNode(body);
+            JsonNode idNode = rpc == null ? null : rpc.get("id");
+            if (idNode == null || !idNode.isNumber()) {
+                log.debug("CoAP RPC notification missing or non-numeric id: {}", body);
+                return;
+            }
+            JsonNode params = rpc.get("params");
+            String accessToken = target.getDevice().getCredentials().getCredentialsId();
+            String responseUri = target.getBaseUrl() + "/api/v1/" + accessToken + "/rpc/" + idNode.asLong();
+            String payload = params == null ? "{}" : JacksonUtil.toString(params);
+            postRpcResponse(responseUri, payload);
+        } catch (Exception e) {
+            log.warn("CoAP RPC echo failed: {}", e.getMessage());
+        }
+    }
+
+    // Called from the observe callback on Californium's endpoint thread, which also has to send the request,
+    // so the post must be async: a blocking one only goes out after its own timeout, once the RPC has expired.
+    @VisibleForTesting
+    void postRpcResponse(String uri, String payload) {
+        CoapClient client = new CoapClient(uri);
+        client.post(new CoapHandler() {
+            @Override
+            public void onLoad(CoapResponse response) {
+                client.shutdown();
+            }
+
+            @Override
+            public void onError() {
+                log.debug("CoAP RPC response post failed for {}", uri);
+                client.shutdown();
+            }
+        }, payload, MediaTypeRegistry.APPLICATION_JSON);
+    }
+
+    @Override
+    protected void sendTestPayload(String payload) throws Exception {
+        try {
+            // CoapClient otherwise pins every request to the address of the first response, never re-resolving DNS
+            coapClient.setDestinationContext(null);
+            CoapResponse response = coapClient.post(payload, MediaTypeRegistry.APPLICATION_JSON);
+            if (response == null) {
+                // start over next time - a DTLS session the server lost (restart, NAT rebinding) never recovers on its own
+                destroyClient();
+                throw new IOException("No CoAP response within " + config.getRequestTimeoutMs() + " ms");
+            }
+            CoAP.ResponseCode code = response.getCode();
+            if (code.codeClass != CoAP.CodeClass.SUCCESS_RESPONSE.value) {
+                throw new IOException("COAP client didn't receive success response from transport");
+            }
+        } catch (Exception e) {
+            dropRpcObserve();
+            throw e;
+        }
+    }
+
+    // A transport restart loses the server side of the observation and Californium only re-registers it much later,
+    // so drop it on any failure and let the next cycle's initRpc() observe afresh. Reactive, so nothing is sent to a
+    // possibly dead server; the transport keeps one RPC observation per device, so the fresh one replaces this one.
+    private void dropRpcObserve() {
+        if (rpcObserveRelation != null) {
+            rpcObserveRelation.reactiveCancel();
+            rpcObserveRelation = null;
+        }
+    }
+
+    @VisibleForTesting
+    @Override
+    protected void doRpcCheck() throws Exception {
+        try {
+            super.doRpcCheck();
+        } catch (Exception e) {
+            dropRpcObserve();
+            throw e;
         }
     }
 
     @Override
     protected void destroyClient() throws Exception {
+        if (rpcObserveRelation != null) {
+            rpcObserveRelation.proactiveCancel();
+            rpcObserveRelation = null;
+        }
+        if (rpcCoapClient != null) {
+            rpcCoapClient.shutdown();
+            rpcCoapClient = null;
+        }
         if (coapClient != null) {
             coapClient.shutdown();
             // only set for coaps - the plain coap one is Californium's shared default endpoint

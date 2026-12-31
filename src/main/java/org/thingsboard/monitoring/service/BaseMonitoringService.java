@@ -510,8 +510,13 @@ public abstract class BaseMonitoringService<C extends MonitoringConfig<T>, T ext
     // for either subclass, not just TransportsMonitoringService)
     private void fallBackToAcceptedChecks() {
         List<BaseHealthChecker<C, T>> flattened = flattenHealthCheckers();
-        flattened.forEach(healthChecker ->
-                probeMetricsRecorder.removeProbe(healthChecker.getCachedInfo(), ProbeMetricsRecorder.Removal.STALE_THIS_CYCLE));
+        flattened.forEach(healthChecker -> {
+            probeMetricsRecorder.removeProbe(healthChecker.getCachedInfo(), ProbeMetricsRecorder.Removal.STALE_THIS_CYCLE);
+            Object rpcInfo = healthChecker.getRpcInfo();
+            if (rpcInfo != null) {
+                probeMetricsRecorder.removeProbe(rpcInfo, ProbeMetricsRecorder.Removal.STALE_THIS_CYCLE);
+            }
+        });
         scheduleProbe(flattened, 0, null);
     }
 

@@ -29,4 +29,5 @@ pom.xml.versionsBackup
 **/build
 **/target
 **/Californium.properties
+**/Californium3.properties
 **/.env

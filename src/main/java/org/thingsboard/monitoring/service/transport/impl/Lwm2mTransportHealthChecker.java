@@ -15,6 +15,8 @@
  */
 package org.thingsboard.monitoring.service.transport.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Scope;
@@ -22,18 +24,25 @@ import org.springframework.stereotype.Service;
 import org.thingsboard.common.util.JacksonUtil;
 import org.thingsboard.monitoring.client.Lwm2mClient;
 import org.thingsboard.monitoring.config.transport.Lwm2mTransportMonitoringConfig;
+import org.thingsboard.monitoring.config.transport.RpcInfo;
 import org.thingsboard.monitoring.config.transport.TransportMonitoringTarget;
 import org.thingsboard.monitoring.config.transport.TransportType;
+import org.thingsboard.monitoring.data.ServiceFailureException;
 import org.thingsboard.monitoring.service.transport.TransportHealthChecker;
 import org.thingsboard.server.common.data.device.credentials.lwm2m.LwM2MClientCredential;
 import org.thingsboard.server.common.data.device.credentials.lwm2m.LwM2MDeviceCredentials;
 import org.thingsboard.server.common.data.device.credentials.lwm2m.PSKClientCredential;
+import org.thingsboard.server.common.data.id.DeviceId;
 import org.thingsboard.server.common.data.security.DeviceCredentials;
 
 @Service
 @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
 @Slf4j
 public class Lwm2mTransportHealthChecker extends TransportHealthChecker<Lwm2mTransportMonitoringConfig> {
+
+    // Not mapped to telemetry in the monitoring profile: reading the mapped /3/0/0 makes ThingsBoard store the value
+    // as telemetry, and that extra WS update ends the next check's wait early.
+    private static final String READ_RESOURCE_ID = "/3_1.1/0/16";
 
     private Lwm2mClient lwm2mClient;
 
@@ -70,6 +79,33 @@ public class Lwm2mTransportHealthChecker extends TransportHealthChecker<Lwm2mTra
         // to embed here; checkAccepted() is a no-op for LwM2M (see above), so in practice this is
         // only ever invoked by check() with TEST_TELEMETRY_KEY.
         return testValue;
+    }
+
+    @Override
+    protected void doRpcCheck() throws Exception {
+        if (!target.isRpcEnabled()) {
+            return;
+        }
+        RpcInfo rpcInfo = getRpcInfo();
+        ObjectNode body = JacksonUtil.newObjectNode();
+        body.put("method", "Read");
+        body.set("params", JacksonUtil.newObjectNode().put("id", READ_RESOURCE_ID));
+        body.put("timeout", getRpcTimeoutMs());
+
+        long start = System.nanoTime();
+        JsonNode response;
+        try {
+            response = tbClient.handleTwoWayDeviceRPCRequest(new DeviceId(target.getDeviceId()), body);
+        } catch (Throwable e) {
+            throw new ServiceFailureException(rpcInfo, e);
+        }
+        String value = response == null ? null : response.path("value").asText(null);
+        if (value == null || value.isBlank()) {
+            String error = response == null ? null : response.path("error").asText(null);
+            String detail = error == null ? "returned blank result" : "failed: " + response.path("result").asText("ERROR") + " (" + error + ")";
+            throw new ServiceFailureException(rpcInfo, "LwM2M RPC Read of " + READ_RESOURCE_ID + " " + detail);
+        }
+        reportRpcLatency(System.nanoTime() - start);
     }
 
     @Override
