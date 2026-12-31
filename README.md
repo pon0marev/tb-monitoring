@@ -70,6 +70,10 @@ monitoring:
 | `rpc.enabled` | bool | `false` | Opt in to the per-target RPC sub-check. |
 | `rpc.request_timeout_ms` | int | `4000` (`6000` for LwM2M) | Sent through to ThingsBoard as the RPC `timeout`; a target without it uses its transport's `request_timeout_ms`. Must be `< monitoring.rest.request_timeout_ms`. |
 
+CoAP also has a transport-level `monitoring.transports.coap.rpc_reobserve_each_check`
+(`COAP_RPC_REOBSERVE_EACH_CHECK`, default `false`): set it when the RPC fails on every
+other check because the server loses the observation after delivering one RPC.
+
 For LwM2M the default is `6000` ms because the Read goes through rule engine +
 Leshan registration; the other transports default to `4000`. The default
 `monitoring.rest.request_timeout_ms` is `8000` ms, leaving 2 s margin above
