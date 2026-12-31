@@ -66,7 +66,7 @@ class CoapTransportHealthCheckerRpcTest {
     private TestableCoapChecker checker;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         config = new CoapTransportMonitoringConfig();
         ReflectionTestUtils.invokeSetterMethod(config, "setRequestTimeoutMs", 4000, int.class);
 
@@ -83,7 +83,7 @@ class CoapTransportHealthCheckerRpcTest {
         tbClient = mock(TbClient.class);
         mockRpcCoapClient = mock(CoapClient.class);
         mockObserveRelation = mock(CoapObserveRelation.class);
-        lenient().when(mockRpcCoapClient.observe(any(CoapHandler.class))).thenReturn(mockObserveRelation);
+        lenient().when(mockRpcCoapClient.observeAndWait(any(CoapHandler.class))).thenReturn(mockObserveRelation);
 
         checker = new TestableCoapChecker(config, target);
         // pre-set both clients so initClient() does not call new CoapClient(...)
@@ -157,7 +157,27 @@ class CoapTransportHealthCheckerRpcTest {
         checker.initClient();
         checker.initRpc();
 
-        verify(mockRpcCoapClient).observe(any(CoapHandler.class));
+        verify(mockRpcCoapClient).observeAndWait(any(CoapHandler.class));
+        assertThat(checker.rpcObserveRelation).isSameAs(mockObserveRelation);
+    }
+
+    @Test
+    void initRpcFailsWhenTheServerDoesNotAcknowledgeTheObserve() throws Exception {
+        enableRpc();
+        when(mockObserveRelation.isCanceled()).thenReturn(true);
+
+        checker.initClient();
+
+        assertThatThrownBy(() -> checker.initRpc())
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("not acknowledged");
+        verify(mockObserveRelation).reactiveCancel();
+        assertThat(checker.rpcObserveRelation).isNull();
+
+        when(mockObserveRelation.isCanceled()).thenReturn(false);
+        checker.initRpc();
+
+        verify(mockRpcCoapClient, org.mockito.Mockito.times(2)).observeAndWait(any(CoapHandler.class));
         assertThat(checker.rpcObserveRelation).isSameAs(mockObserveRelation);
     }
 
@@ -167,7 +187,7 @@ class CoapTransportHealthCheckerRpcTest {
 
         checker.initClient();
 
-        verify(mockRpcCoapClient, never()).observe(any(CoapHandler.class));
+        verify(mockRpcCoapClient, never()).observeAndWait(any(CoapHandler.class));
     }
 
     @Test
@@ -179,7 +199,7 @@ class CoapTransportHealthCheckerRpcTest {
         checker.initClient();
         checker.initRpc();
 
-        verify(mockRpcCoapClient, org.mockito.Mockito.times(1)).observe(any(CoapHandler.class));
+        verify(mockRpcCoapClient, org.mockito.Mockito.times(1)).observeAndWait(any(CoapHandler.class));
     }
 
     @Test
