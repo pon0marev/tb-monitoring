@@ -90,7 +90,7 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
     }
 
     @Override
-    protected void initRpc() {
+    protected void initRpc() throws Exception {
         if (rpcObserveRelation == null) {
             String accessToken = target.getDevice().getCredentials().getCredentialsId();
             String rpcUri = target.getBaseUrl() + "/api/v1/" + accessToken + "/rpc";
@@ -98,7 +98,9 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
                 rpcCoapClient = new CoapClient(rpcUri);
                 rpcCoapClient.setTimeout((long) config.getRequestTimeoutMs());
             }
-            rpcObserveRelation = rpcCoapClient.observe(new CoapHandler() {
+            // Wait for the server to acknowledge the observation: the RPC is sent right after, and one that arrives
+            // before the observation is registered is not delivered (it is not persisted) and ends in a timeout.
+            CoapObserveRelation relation = rpcCoapClient.observeAndWait(new CoapHandler() {
                 @Override
                 public void onLoad(CoapResponse response) {
                     handleRpcNotification(response);
@@ -106,12 +108,17 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
 
                 @Override
                 public void onError() {
-                    // Sustained observe failure surfaces indirectly: doRpcCheck()'s
+                    // A later observe failure surfaces indirectly: doRpcCheck()'s
                     // server-side RPC send will time out without an echo from this
                     // device, which is the actual signal we want to report.
                     log.debug("CoAP RPC observe failed");
                 }
             });
+            if (relation.isCanceled()) {
+                relation.reactiveCancel();
+                throw new IOException("CoAP RPC observe was not acknowledged within " + config.getRequestTimeoutMs() + " ms");
+            }
+            rpcObserveRelation = relation;
             log.debug("Started CoAP RPC observe on {}", rpcUri);
         }
     }
