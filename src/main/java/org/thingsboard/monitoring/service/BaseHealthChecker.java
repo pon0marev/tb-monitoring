@@ -92,8 +92,8 @@ public abstract class BaseHealthChecker<C extends MonitoringConfig, T extends Mo
             // any "(accepted)" failure state left over from an earlier login/WS outage, or it would
             // never recover on its own (checkAccepted() only runs again during the next outage) and
             // its incident would stay open forever. Mirrors the accepted-probe metric removal in
-            // BaseMonitoringService.checkOne().
-            reporter.serviceIsOk(acceptedProbeKey());
+            // BaseMonitoringService.checkOne(). Only when one is outstanding: the check never ran, so it mustn't be logged as OK.
+            reporter.clearIfFailing(acceptedProbeKey());
             success = true;
         } catch (ServiceFailureException e) {
             reporter.serviceFailure(e.getServiceKey(), e);
