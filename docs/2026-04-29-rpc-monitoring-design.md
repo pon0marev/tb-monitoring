@@ -325,13 +325,14 @@ POST /api/rpc/twoway/{deviceId}  {method:"monitoringCheck", params:{value:<uuid>
 
 LwM2M is the exception. There is no echo handler to add on the monitoring
 side because the existing `Lwm2mClient` already implements the standard
-Object 3 (Device) Read pathway: `Lwm2mClient.read(server, /3/0/0)` returns
-the value that was last set via `send()` (which is what the telemetry uplink
-phase does immediately before). So the LwM2M companion check uses a
-server-initiated Read instead of an echo:
+Object 3 (Device) Read pathway: resource `16` is served as a constant. It is
+deliberately not mapped to telemetry in the monitoring profile, because a
+successful Read of a mapped resource such as `/3_1.1/0/0` is stored by ThingsBoard
+as telemetry and that extra WS update ends the next check's wait early. So the
+LwM2M companion check uses a server-initiated Read instead of an echo:
 
 ```
-POST /api/rpc/twoway/{deviceId}  {method:"Read", params:{key:"/3/0/0"}, timeout:6000}
+POST /api/rpc/twoway/{deviceId}  {method:"Read", params:{id:"/3_1.1/0/16"}, timeout:6000}
                                           ↓ rule engine + LwM2M Read
                               device returns the resource value
 ```
@@ -504,7 +505,7 @@ Each phase is an independently reviewable commit landing in the same PR:
    parsing.
 6. **LwM2M implementation.** Override `doRpcCheck` only — no
    `initClient` changes — to issue
-   `POST /api/rpc/twoway/{deviceId} {method:"Read", params:{key:"/3/0/0"}}`
+   `POST /api/rpc/twoway/{deviceId} {method:"Read", params:{id:"/3_1.1/0/16"}}`
    and assert non-blank, per §4.6.
 7. **Documentation polish.** Add `monitoring/src/main/resources/README.md`
    with the per-transport behaviour table, the new YAML keys, the

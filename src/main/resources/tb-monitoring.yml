@@ -75,7 +75,6 @@ monitoring:
           rpc:
             enabled: '${MQTT_RPC_MONITORING_ENABLED:false}'
             # RPC request timeout in ms; must be < monitoring.rest.request_timeout_ms.
-            # If unset, falls back to monitoring.transports.mqtt.request_timeout_ms.
             request_timeout_ms: '${MQTT_RPC_REQUEST_TIMEOUT_MS:4000}'
         # Secure MQTT example with RPC enabled by default:
         # - base_url: '${MQTT_TRANSPORT_SSL_BASE_URL:ssl://${monitoring.domain}:8883}'
@@ -144,8 +143,8 @@ monitoring:
           check_domain_ips: '${LWM2M_TRANSPORT_CHECK_DOMAIN_IPS:false}'
           # Prefix for the target device name
           name_prefix: '${LWM2M_TRANSPORT_TARGET_NAME_PREFIX:}'
-          # Optional companion RPC check. Issues a server-initiated LwM2M Read on /3/0/0
-          # via /api/rpc/twoway/{deviceId} with method=Read; asserts the response is
+          # Optional companion RPC check. Issues a server-initiated LwM2M Read of /3_1.1/0/16
+          # via /api/rpc/twoway/{deviceId} with method=Read; asserts the response value is
           # non-blank. The "value matches uuid" pattern used by other transports does not
           # apply here because the Read is read-only — see design doc §4.6.
           rpc:

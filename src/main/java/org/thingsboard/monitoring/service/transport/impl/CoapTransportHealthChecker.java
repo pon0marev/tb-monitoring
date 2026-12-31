@@ -116,26 +116,23 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
         }
     }
 
-    // Allocates a fresh CoapClient per echo because the observe relation owns
-    // rpcCoapClient and reusing it via setURI(...) would race with incoming
-    // observe notifications on the same client. The cost is one short-lived
-    // client per RPC (rare event). Construction is inside the try block so a
-    // future ctor change that opens a socket can't leak it on init failure —
-    // the null-guarded shutdown() in finally still runs.
+    // Called from the observe callback on Californium's endpoint thread, which also has to send the request,
+    // so the post must be async: a blocking one only goes out after its own timeout, once the RPC has expired.
     @VisibleForTesting
     void postRpcResponse(String uri, String payload) {
-        CoapClient client = null;
-        try {
-            client = new CoapClient(uri);
-            client.setTimeout((long) config.getRequestTimeoutMs());
-            client.post(payload, MediaTypeRegistry.APPLICATION_JSON);
-        } catch (Exception e) {
-            log.debug("CoAP RPC response post failed for {}: {}", uri, e.getMessage());
-        } finally {
-            if (client != null) {
+        CoapClient client = new CoapClient(uri);
+        client.post(new CoapHandler() {
+            @Override
+            public void onLoad(CoapResponse response) {
                 client.shutdown();
             }
-        }
+
+            @Override
+            public void onError() {
+                log.debug("CoAP RPC response post failed for {}", uri);
+                client.shutdown();
+            }
+        }, payload, MediaTypeRegistry.APPLICATION_JSON);
     }
 
     @Override

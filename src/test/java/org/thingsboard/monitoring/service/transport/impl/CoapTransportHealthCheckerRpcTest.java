@@ -36,7 +36,11 @@ import org.thingsboard.monitoring.service.MonitoringReporter;
 import org.thingsboard.server.common.data.id.DeviceId;
 import org.thingsboard.server.common.data.security.DeviceCredentials;
 
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -223,6 +227,20 @@ class CoapTransportHealthCheckerRpcTest {
         checker.handleRpcNotification(response);
 
         assertThat(checker.capturedResponseUri).isNull();
+    }
+
+    @Test
+    void postRpcResponseDoesNotBlockWaitingForTheServer() throws Exception {
+        CoapTransportHealthChecker realChecker = new CoapTransportHealthChecker(config, target);
+        try (DatagramSocket silentServer = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            silentServer.setSoTimeout(2000);
+            long start = System.nanoTime();
+
+            realChecker.postRpcResponse("coap://127.0.0.1:" + silentServer.getLocalPort() + "/api/v1/token/rpc/1", "{}");
+
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(1000));
+            silentServer.receive(new DatagramPacket(new byte[512], 512));
+        }
     }
 
     private void enableRpc() {

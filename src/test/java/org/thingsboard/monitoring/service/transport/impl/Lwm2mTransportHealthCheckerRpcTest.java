@@ -16,7 +16,7 @@
 package org.thingsboard.monitoring.service.transport.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.TextNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -74,10 +74,10 @@ class Lwm2mTransportHealthCheckerRpcTest {
     }
 
     @Test
-    void doRpcCheckHappyPathReadsManufacturerResource() throws Exception {
+    void doRpcCheckHappyPathReadsSupportedBindingResource() throws Exception {
         enableRpc();
         when(tbClient.handleTwoWayDeviceRPCRequest(any(DeviceId.class), any(JsonNode.class)))
-                .thenReturn(new TextNode("Thingsboard"));
+                .thenReturn(readResponse("LwM2mSingleResource [id=16, value=U, type=STRING]"));
         ArgumentCaptor<JsonNode> bodyCaptor = ArgumentCaptor.forClass(JsonNode.class);
 
         checker.doRpcCheck();
@@ -85,7 +85,7 @@ class Lwm2mTransportHealthCheckerRpcTest {
         verify(tbClient).handleTwoWayDeviceRPCRequest(any(DeviceId.class), bodyCaptor.capture());
         JsonNode body = bodyCaptor.getValue();
         assertThat(body.get("method").asText()).isEqualTo("Read");
-        assertThat(body.get("params").get("key").asText()).isEqualTo("/3/0/0");
+        assertThat(body.get("params").get("id").asText()).isEqualTo("/3_1.1/0/16");
         assertThat(body.get("timeout").asInt()).isEqualTo(6000);
     }
 
@@ -93,13 +93,27 @@ class Lwm2mTransportHealthCheckerRpcTest {
     void doRpcCheckBlankResponseFailsWithRpcKey() {
         enableRpc();
         when(tbClient.handleTwoWayDeviceRPCRequest(any(DeviceId.class), any(JsonNode.class)))
-                .thenReturn(new TextNode(""));
+                .thenReturn(readResponse(""));
 
         assertThatThrownBy(() -> checker.doRpcCheck())
                 .isInstanceOf(ServiceFailureException.class)
                 .hasMessageContaining("blank result")
                 .extracting(t -> ((ServiceFailureException) t).getServiceKey())
                 .satisfies(key -> assertThat(key.toString()).endsWith(RpcInfo.RPC_SUFFIX));
+    }
+
+    @Test
+    void doRpcCheckErrorResponseFailsWithServerErrorInMessage() {
+        enableRpc();
+        ObjectNode error = JacksonUtil.newObjectNode().put("result", "BAD_REQUEST")
+                .put("error", "/3/0/16 is not valid version! Must be version: 1.1");
+        when(tbClient.handleTwoWayDeviceRPCRequest(any(DeviceId.class), any(JsonNode.class)))
+                .thenReturn(error);
+
+        assertThatThrownBy(() -> checker.doRpcCheck())
+                .isInstanceOf(ServiceFailureException.class)
+                .hasMessageContaining("blank result")
+                .hasMessageContaining("Must be version: 1.1");
     }
 
     @Test
@@ -150,13 +164,17 @@ class Lwm2mTransportHealthCheckerRpcTest {
         rpc.setRequestTimeoutMs(12000);
         target.setRpc(rpc);
         when(tbClient.handleTwoWayDeviceRPCRequest(any(DeviceId.class), any(JsonNode.class)))
-                .thenReturn(new TextNode("ok"));
+                .thenReturn(readResponse("ok"));
         ArgumentCaptor<JsonNode> bodyCaptor = ArgumentCaptor.forClass(JsonNode.class);
 
         checker.doRpcCheck();
 
         verify(tbClient).handleTwoWayDeviceRPCRequest(any(DeviceId.class), bodyCaptor.capture());
         assertThat(bodyCaptor.getValue().get("timeout").asInt()).isEqualTo(12000);
+    }
+
+    private static ObjectNode readResponse(String value) {
+        return JacksonUtil.newObjectNode().put("result", "CONTENT").put("value", value);
     }
 
     private void enableRpc() {

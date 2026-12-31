@@ -36,7 +36,9 @@ import org.thingsboard.server.common.data.id.DeviceId;
 @Slf4j
 public class Lwm2mTransportHealthChecker extends TransportHealthChecker<Lwm2mTransportMonitoringConfig> {
 
-    private static final String READ_RESOURCE_PATH = "/3/0/0";
+    // Not mapped to telemetry in the monitoring profile: reading the mapped /3/0/0 makes ThingsBoard store the value
+    // as telemetry, and that extra WS update ends the next check's wait early.
+    private static final String READ_RESOURCE_ID = "/3_1.1/0/16";
 
     private Lwm2mClient lwm2mClient;
 
@@ -81,7 +83,7 @@ public class Lwm2mTransportHealthChecker extends TransportHealthChecker<Lwm2mTra
         RpcInfo rpcInfo = getRpcInfo();
         ObjectNode body = JacksonUtil.newObjectNode();
         body.put("method", "Read");
-        body.set("params", JacksonUtil.newObjectNode().put("key", READ_RESOURCE_PATH));
+        body.set("params", JacksonUtil.newObjectNode().put("id", READ_RESOURCE_ID));
         body.put("timeout", getRpcTimeoutMs());
 
         long start = System.nanoTime();
@@ -91,10 +93,11 @@ public class Lwm2mTransportHealthChecker extends TransportHealthChecker<Lwm2mTra
         } catch (Throwable e) {
             throw new ServiceFailureException(rpcInfo, e);
         }
-        String result = response == null ? null : response.asText(null);
-        if (result == null || result.isBlank()) {
+        String value = response == null ? null : response.path("value").asText(null);
+        if (value == null || value.isBlank()) {
+            String error = response == null ? null : response.path("error").asText(null);
             throw new ServiceFailureException(rpcInfo,
-                    "LwM2M RPC Read on " + READ_RESOURCE_PATH + " returned blank result");
+                    "LwM2M RPC Read of " + READ_RESOURCE_ID + " returned blank result" + (error != null ? " (" + error + ")" : ""));
         }
         reportRpcLatency(System.nanoTime() - start);
     }
