@@ -137,17 +137,38 @@ public class CoapTransportHealthChecker extends TransportHealthChecker<CoapTrans
 
     @Override
     protected void sendTestPayload(String payload) throws Exception {
-        CoapResponse response = coapClient.post(payload, MediaTypeRegistry.APPLICATION_JSON);
-        CoAP.ResponseCode code = response.getCode();
-        if (code.codeClass != CoAP.CodeClass.SUCCESS_RESPONSE.value) {
-            throw new IOException("COAP client didn't receive success response from transport");
+        try {
+            CoapResponse response = coapClient.post(payload, MediaTypeRegistry.APPLICATION_JSON);
+            if (response == null) {
+                throw new IOException("No response from the CoAP transport within the request timeout");
+            }
+            if (response.getCode().codeClass != CoAP.CodeClass.SUCCESS_RESPONSE.value) {
+                throw new IOException("COAP client didn't receive success response from transport");
+            }
+        } catch (Exception e) {
+            dropRpcObserve();
+            throw e;
+        }
+    }
+
+    // A transport restart loses the server side of the observation and Californium only re-registers it much later,
+    // so drop it on any failure and let the next cycle's initRpc() observe afresh.
+    private void dropRpcObserve() {
+        if (rpcObserveRelation != null) {
+            rpcObserveRelation.reactiveCancel();
+            rpcObserveRelation = null;
         }
     }
 
     @VisibleForTesting
     @Override
     protected void doRpcCheck() throws Exception {
-        super.doRpcCheck();
+        try {
+            super.doRpcCheck();
+        } catch (Exception e) {
+            dropRpcObserve();
+            throw e;
+        }
     }
 
     @Override
