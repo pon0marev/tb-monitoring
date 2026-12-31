@@ -273,6 +273,20 @@ class CoapTransportHealthCheckerRpcTest {
     }
 
     @Test
+    void successfulRpcCheckDropsObserveRelationWhenReobservingEachCheck() throws Exception {
+        enableRpc();
+        config.setRpcReobserveEachCheck(true);
+        checker.rpcObserveRelation = mockObserveRelation;
+        when(tbClient.handleTwoWayDeviceRPCRequest(any(DeviceId.class), any(JsonNode.class)))
+                .thenAnswer(inv -> ((JsonNode) inv.getArgument(1)).get("params"));
+
+        checker.doRpcCheck();
+
+        verify(mockObserveRelation).reactiveCancel();
+        assertThat(checker.rpcObserveRelation).isNull();
+    }
+
+    @Test
     void telemetryWithoutResponseFailsClearlyAndDropsObserveRelation() throws Exception {
         CoapClient silentClient = mock(CoapClient.class);
         when(silentClient.post(anyString(), anyInt())).thenReturn(null);

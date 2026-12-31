@@ -90,6 +90,8 @@ monitoring:
       enabled: '${COAP_TRANSPORT_MONITORING_ENABLED:true}'
       # CoAP request timeout in milliseconds
       request_timeout_ms: '${COAP_REQUEST_TIMEOUT_MS:4000}'
+      # Observe RPC afresh on every check instead of keeping the subscription between checks
+      rpc_reobserve_each_check: '${COAP_RPC_REOBSERVE_EACH_CHECK:false}'
       targets:
           # CoAP transport base url, coap://DOMAIN by default
         - base_url: '${COAP_TRANSPORT_BASE_URL:coap://${monitoring.domain}}'
